@@ -19,3 +19,7 @@ ZV Link is an independent Android adaptation. It is distributed under the [Apach
 - [AndroidX](https://android.googlesource.com/platform/frameworks/support/), [Kotlin](https://github.com/JetBrains/kotlin), [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines) and [Gradle](https://github.com/gradle/gradle) use Apache-2.0. [JUnit 4](https://github.com/junit-team/junit4) is a test dependency under EPL-1.0. See [build.gradle](../app/build.gradle) for declared versions.
 
 No Sony SDK is included. Sony and Alpha are trademarks of Sony Group Corporation. This project is not affiliated with or endorsed by Sony.
+
+## Creative LUTs
+
+The 16 built-in looks use [DAEDAL Cinematic Looks](https://daedal.art/resources/cinematic-pack/) and [Film & Mono](https://daedal.art/resources/film-and-mono-pack/), released under CC0 1.0. The 33-point tables were converted to 8-bit RGB. See [Cinematic license](../app/src/main/assets/cinematic-pack-LICENSE.txt) and [Film & Mono license](../app/src/main/assets/film-and-mono-pack-LICENSE.txt).

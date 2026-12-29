@@ -1,3 +1,29 @@
-<resources><style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
-<item name="android:windowBackground">#101010</item><item name="android:colorAccent">#FF6500</item>
-<item name="android:fontFamily">sans</item></style></resources>
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#101010</item>
+        <item name="android:colorAccent">#FF6500</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:alertDialogTheme">@style/DarkDialog</item>
+    </style>
+    <style name="DarkDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#FF6500</item>
+    </style>
+    <style name="WhiteTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:colorAccent">#1C53BD</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:alertDialogTheme">@style/WhiteDialog</item>
+    </style>
+    <style name="WhiteDialog" parent="android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#1C53BD</item>
+    </style>
+    <style name="WebTheme" parent="AppTheme">
+        <item name="android:windowBackground">#071633</item>
+        <item name="android:colorAccent">#FF5267</item>
+        <item name="android:alertDialogTheme">@style/WebDialog</item>
+    </style>
+    <style name="WebDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorBackgroundFloating">#102957</item>
+        <item name="android:colorAccent">#FF8190</item>
+    </style>
+</resources>

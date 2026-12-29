@@ -38,5 +38,9 @@ fun Wire.embedded(raw:Original):android.graphics.Bitmap?{
     require(start>=8 && length in 1024..3000000 && start.toLong()+length<raw.size)
     val data=call(0x9211,raw.id,start,0,length)
     require(data.size==length && validHeader(false,data))
-    return decode(data,2400)?.also{if(traced.add(513))log("ARW 内嵌预览 ${it.width}×${it.height} · $length 字节")}
+    val preview=decode(data,4096)?:return null
+    val degrees=when(tags[274]){3->180f;6->90f;8->-90f;else->0f}
+    val oriented=if(degrees==0f)preview else android.graphics.Bitmap.createBitmap(
+        preview,0,0,preview.width,preview.height,android.graphics.Matrix().apply{setRotate(degrees)},true)
+    return oriented.also{if(traced.add(513))log("ARW 内嵌预览 ${it.width}×${it.height} · $length 字节")}
 }

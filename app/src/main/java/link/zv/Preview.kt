@@ -3,11 +3,16 @@ package link.zv
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 
+internal fun sampleSize(width:Int,height:Int,limit:Int):Int{
+    var sample=1
+    while(maxOf(width,height)/sample>limit || (width/sample).toLong()*(height/sample)>8_500_000)sample*=2
+    return sample
+}
 fun decode(data:ByteArray,limit:Int):Bitmap?{
     val opt=BitmapFactory.Options().apply{inJustDecodeBounds=true;inSampleSize=1}
     BitmapFactory.decodeByteArray(data,0,data.size,opt)
     if(opt.outWidth<=0 || opt.outHeight<=0)return null
-    while(maxOf(opt.outWidth,opt.outHeight)/opt.inSampleSize>limit)opt.inSampleSize*=2
+    opt.inSampleSize=sampleSize(opt.outWidth,opt.outHeight,limit)
     opt.inJustDecodeBounds=false
     return BitmapFactory.decodeByteArray(data,0,data.size,opt)
 }

@@ -60,7 +60,7 @@ private fun DataInputStream.frame():Bitmap?{
     val total=maxOf(off.toLong()+size,mo.toLong()+ms)
     require(total in 16..6000000)
     val data=ByteArray(total.toInt()-16).also{readFully(it)}
-    return if(size==0)null else BitmapFactory.decodeByteArray(data,off-16,size)
+    return if(size==0)null else BitmapFactory.decodeByteArray(data,off-16,size,BitmapFactory.Options().apply{inMutable=true})
 }
 
 // D215 reports images available for transfer, independently of camera readiness.
@@ -96,7 +96,7 @@ class Monitor(val a:MainActivity){
         0x5005->mapOf(2L to "AUTO",4L to "日光",5L to "荧光",6L to "白炽").getOrDefault(v,"#$v")
         else->v.toString()
     }
-    private fun immersive(enabled:Boolean){
+    fun immersive(enabled:Boolean){
         val bars=WindowCompat.getInsetsController(a.window,b.root)
         if(enabled){
             bars.systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -126,7 +126,7 @@ class Monitor(val a:MainActivity){
         lastState=""
         recSince=0L
         val preview=ImageView(a).apply{scaleType=ImageView.ScaleType.FIT_CENTER}
-        val hint=label("正在请求实时画面",15,GRAY)
+        val hint=label("正在请求实时画面",15,Color.LTGRAY)
         b.body.addView(preview);b.body.addView(hint)
         val overlay=FrameLayout(a)
         b.body.addView(overlay)
@@ -134,11 +134,13 @@ class Monitor(val a:MainActivity){
             overlay.visibility=if(overlay.visibility==View.VISIBLE)View.GONE else View.VISIBLE
         }
         fun TextView.floating(){
+            setTextColor(Color.WHITE)
             background=android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x55ffffff),null,panel(Color.WHITE,12))
             setShadowLayer(6f,0f,2f,Color.BLACK)
         }
         val status=label("同步中",13).apply{floating()}
+        val style=looks.strip()
         val backButton=button("‹"){back()}.apply{floating();textSize=32f;contentDescription="返回"}
         lateinit var rotate:TextView
         rotate=button("↻"){
@@ -150,10 +152,10 @@ class Monitor(val a:MainActivity){
             }
         }.apply{floating();textSize=25f;contentDescription="屏幕方向"}
         val params=row()
-        val advice=label("",13,ORANGE).apply{floating();visibility=View.GONE}
+        val advice=label("",13).apply{floating();setTextColor(if(colors==Appearance.DARK)colors.accent else 0xffffdc88.toInt());visibility=View.GONE}
         val actions=row().apply{gravity=Gravity.CENTER}
         fun ring(color:Int,focus:Boolean=false)=panel(color and 0xffffff or 0x44000000,40).apply{
-            setStroke(dp(if(focus)5 else 3),if(focus)ORANGE else color)
+            setStroke(dp(if(focus)5 else 3),if(focus)a.colors.accent else color)
         }
         val shutter=button(""){control(false,Shutter().apply{lift()})}.apply{
             contentDescription="按住对焦，松开拍照"
@@ -193,6 +195,7 @@ class Monitor(val a:MainActivity){
             landscape=wide
             cancelFocus()
             overlay.removeAllViews()
+            overlay.post{overlay.requestLayout()}
             (params.parent as? ViewGroup)?.removeView(params)
             actions.removeAllViews()
             params.orientation=if(wide)LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
@@ -210,13 +213,15 @@ class Monitor(val a:MainActivity){
                 params.parent.let{(it as View).translationY=dp(20).toFloat()}
                 place(actions,Gravity.END or Gravity.CENTER_VERTICAL,x=14)
                 place(rotate,Gravity.END or Gravity.BOTTOM,x=20,y=4)
-                place(advice,Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,x=84,y=12)
+                place(style,Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,dp(192),dp(48),y=4)
+                place(advice,Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,x=84,y=54)
             }else{
                 place(HorizontalScrollView(a).apply{addView(params);isHorizontalScrollBarEnabled=false},
                     Gravity.BOTTOM,-1,dp(52),x=8,y=125)
                 place(actions,Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,y=38)
                 place(rotate,Gravity.BOTTOM or Gravity.END,x=12,y=44)
-                place(advice,Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,x=8,y=182)
+                place(style,Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,dp(192),dp(48),y=181)
+                place(advice,Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,x=8,y=230)
             }
         }
         shutter.isEnabled=false;movie.isEnabled=false
@@ -256,6 +261,8 @@ class Monitor(val a:MainActivity){
                 if(signature==params.tag){withTimeoutOrNull(if(state.ready)1000L else 300L){refresh.receive()};continue}
                 params.tag=signature
                 params.removeAllViews()
+                params.item(button("滤镜"){looks.show()}.apply{floating();textSize=13f;minHeight=dp(48)},margin=0)
+                params.getChildAt(0).layoutParams=LinearLayout.LayoutParams(dp(64),dp(48))
                 names.forEach{(k,name)->
                     val prop=p[k]
                     params.item(button(name+"\n"+(prop?.let{fmt(k,it.cur)}?:"—")){
@@ -291,6 +298,7 @@ class Monitor(val a:MainActivity){
                     var first=true
                     while(isActive){
                         val image=stream.frame()?:continue
+                        looks.current?.let{image.grade(it)}
                         if(first){vm.log("收到取景帧 ${image.width}x${image.height}");first=false}
                         withContext(Dispatchers.Main){
                             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

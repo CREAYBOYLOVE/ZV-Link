@@ -1,10 +1,19 @@
 # ZV Link for Android
 
-[中文](../README.md) · [Download v0.1.4](https://github.com/CREAYBOYLOVE/ZV-Link/releases/tag/v0.1.4) · [Attribution](ATTRIBUTION.md)
+[中文](../README.md) · [Download v0.2.1](https://github.com/CREAYBOYLOVE/ZV-Link/releases/tag/v0.2.1) · [Attribution](ATTRIBUTION.md)
 
 ZV Link lets you review existing photos on a Sony ZV-E10 II (ZV-E10M2), select JPEG and ARW originals, or use an Android phone as a wireless monitor and remote shutter. It runs locally without an account or cloud service. The Kotlin implementation adapts parts of [alpha2go](https://github.com/Knallli/alpha2go) to Android.
 
-**Pre-release.** Requires Android 10 or later. Hardware testing used debug builds, one Android 16 phone and firmware 1.02. The signed release APK passed signature verification but has not yet been tested separately on hardware. Keep your card originals.
+**Pre-release · Android 10+.** For a fresh install on either device, use [Tablet Release](https://github.com/CREAYBOYLOVE/ZV-Link/releases/download/v0.2.1/ZV-Link-0.2.1-tablet-release.apk) (`link.zv`). [Phone Debug](https://github.com/CREAYBOYLOVE/ZV-Link/releases/download/v0.2.1/ZV-Link-0.2.1-phone-debug.apk) is for testing and upgrading a matching debug installation (`link.zv.debug`). Both packages adapt to screen size. They have separate app data. Keep the same package and signing key when upgrading.
+
+Phone Debug v0.2.1 was tested with an Android 16 phone and ZV-E10M2 firmware 1.02. Tablet testing covered Release through v0.2.0. Release v0.2.1 has not yet been tested separately on hardware. Keep your card originals.
+
+## New in this release
+
+- Swipe left or right on a full-screen photo to change photos. Swipe up or down for the next or previous look. When zoomed in, drag to pan. Double tap to reset. Tap ↻ to rotate and ✓ to select.
+- Tap 滤镜 to select one of 16 looks or import an unzipped RGB 3D .cube file (2–65 points, up to 16 MiB). Swipe the bottom strip in live view. Select 原色 to reset.
+- Choose JPEG or JPEG + RAW and check 另存滤镜 JPEG to save an extra full-size, re-encoded JPEG under `Pictures/ZV Link/Filters/`. One look applies to the batch. RAW-only shots cannot generate this copy. The camera originals and recordings remain unchanged.
+- Tap the gear and select one of three appearance cards. The theme persists across restarts.
 
 ## Try one pair first
 

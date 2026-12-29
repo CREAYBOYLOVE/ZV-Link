@@ -15,22 +15,21 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import link.zv.databinding.MainBinding
 
-const val ORANGE=0xffff6500.toInt()
-const val GRAY=0xffa0a0a0.toInt()
-const val GREEN=0xff30d158.toInt()
 class MainActivity:ComponentActivity(){
+    var colors=Appearance.DARK
     val vm by viewModels<Camera>()
+    val looks=Looks(this)
     val nearby=Nearby(this)
     lateinit var b:MainBinding
     var page="home"
     fun dp(i:Int)=(resources.displayMetrics.density*i).toInt()
     fun panel(color:Int,r:Int=16)=GradientDrawable().apply{setColor(color);cornerRadius=dp(r).toFloat()}
-    fun label(s:String,size:Int=15,c:Int=Color.WHITE)=TextView(this).apply{
+    fun label(s:String,size:Int=15,c:Int=colors.ink)=TextView(this).apply{
         text=s;textSize=size.toFloat();setTextColor(c);gravity=Gravity.CENTER;setPadding(dp(6),dp(5),dp(6),dp(5))
     }
-    fun button(s:String,primary:Boolean=false,run:()->Unit)=label(s,16,if(primary) Color.BLACK else Color.WHITE).apply{
+    fun button(s:String,primary:Boolean=false,run:()->Unit)=label(s,16,if(primary) colors.onAccent else colors.ink).apply{
         minHeight=dp(50);minWidth=dp(48)
-        background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x44ffffff),panel(if(primary) ORANGE else 0xff222222.toInt()),null)
+        background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(if(colors==Appearance.LIGHT)0x22112440 else 0x44ffffff),panel(if(primary) colors.accent else colors.card),null)
         setOnClickListener{run()}
     }
     fun row()=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
@@ -43,10 +42,11 @@ class MainActivity:ComponentActivity(){
     fun content()=column().also{b.body.addView(ScrollView(this).apply{isFillViewport=true;addView(it)})}
     fun clear(name:String,title:String){
         if(page=="remote")monitor.stop()
-        if(page=="remote" && name!="remote")requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if(page=="viewer")monitor.immersive(false)
+        if((page=="remote" || page=="viewer") && name!=page)requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         page=name
         b.bottom.visibility=View.VISIBLE
-        b.top.visibility=View.VISIBLE;b.body.setBackgroundColor(0xff101010.toInt())
+        b.top.visibility=View.VISIBLE;b.body.setBackgroundColor(colors.base)
         b.top.removeAllViews();b.body.removeAllViews();b.bottom.removeAllViews()
         if(name!="home") b.top.item(button("‹"){back()})
         b.top.item(label(title,23).apply{gravity=Gravity.START or Gravity.CENTER_VERTICAL;minHeight=dp(56);setTypeface(null,Typeface.BOLD)},1f)
@@ -72,24 +72,42 @@ class MainActivity:ComponentActivity(){
             i
         }
         setContentView(b.root)
+        val saved=vm.prefs.getString("appearance",null)
+        applyAppearance(Appearance.entries.firstOrNull{it.name==saved}?:Appearance.DARK)
         onBackPressedDispatcher.addCallback(this){back()}
         lifecycleScope.launch{vm.state.collect{if(page=="home")home() else if(page=="remote" && vm.connected && !vm.busy)remote() else if(page=="album" || page=="viewer"){if(Transfer.owner!=null)gallery.bar() else album()}}}
     }
+    val shortScreen get()=resources.configuration.screenHeightDp<480
+    override fun onConfigurationChanged(config:android.content.res.Configuration){
+        super.onConfigurationChanged(config)
+        if(page=="home")home()
+        if(page=="viewer" && shortScreen && gallery.controls && Transfer.owner==null){
+            gallery.controls=false
+            monitor.immersive(true)
+            gallery.bar()
+        }
+    }
     fun home(){
         clear("home","ZV Link")
-        b.top.item(button(""){settings()}.apply{setCompoundDrawablesWithIntrinsicBounds(R.drawable.gear,0,0,0);contentDescription="设置"})
+        if(colors==Appearance.WEB){
+            b.body.addView(ImageView(this).apply{setImageResource(R.drawable.web_corner)},
+                FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.START))
+        }
+        b.top.item(button(""){settings()}.apply{setCompoundDrawablesWithIntrinsicBounds(R.drawable.gear,0,0,0);compoundDrawableTintList=android.content.res.ColorStateList.valueOf(colors.ink);contentDescription="设置"})
         with(content()){
             gravity=Gravity.CENTER
-            item(ImageView(this@MainActivity).apply{setImageResource(R.drawable.camera)})
+            if(!shortScreen)item(ImageView(this@MainActivity).apply{setImageResource(colors.camera)})
             item(label("Sony ZV-E10 II",25))
-            item(label(vm.state.value,15,if(vm.connected)GREEN else GRAY))
-            item(label("电量  "+((vm.props[0xd218]?:vm.props[0x5001])?.cur?.takeIf{it in 0..100}?.let{"$it%"}?:"—")+"     可拍  "+(vm.props[0xd249]?.cur?.takeIf{it>0}?:"—"),14,GRAY))
+            item(label(vm.state.value,15,if(vm.connected)colors.green else colors.muted))
+            item(label("电量  "+((vm.props[0xd218]?:vm.props[0x5001])?.cur?.takeIf{it in 0..100}?.let{"$it%"}?:"—")+"     可拍  "+(vm.props[0xd249]?.cur?.takeIf{it>0}?:"—"),14,colors.muted))
             item(button(if(vm.busy||(!vm.connected && vm.recovery?.isActive==true))"停止连接" else if(vm.connected)"断开连接" else "连接相机",true){
                 if(vm.connected||vm.busy||vm.recovery?.isActive==true){vm.disconnect();nearby.release()} else login()
-            },margin=16)
+            },margin=if(shortScreen)2 else 16)
         }
-        b.bottom.item(button("照片相册    ›\n浏览、挑选并下载照片"){if(vm.connected){album();vm.listPhotos()}else login()}.apply{minHeight=dp(80)})
-        b.bottom.item(button("遥控拍摄    ›\n实时监看与控制相机"){if(vm.connected)remote()else login()}.apply{minHeight=dp(80)})
+        val entries=if(shortScreen)row().also{b.bottom.item(it,margin=0)} else b.bottom
+        val weight=if(shortScreen)1f else 0f
+        entries.item(button("照片相册    ›\n浏览、挑选并下载照片"){if(vm.connected){album();vm.listPhotos()}else login()}.apply{minHeight=dp(if(shortScreen)60 else 80)},weight)
+        entries.item(button("遥控拍摄    ›\n实时监看与控制相机"){if(vm.connected)remote()else login()}.apply{minHeight=dp(if(shortScreen)60 else 80)},weight)
     }
     fun login(){
         if(vm.busy)return
@@ -99,8 +117,8 @@ class MainActivity:ComponentActivity(){
     }
     fun ssh(){
         val box=column()
-        box.item(label("① 相机 MENU → 网络 → 网络选项 → 访问身份验证信息。请填写该页两项，不能填热点名称和 Wi-Fi 密码。",14,GRAY))
-        box.item(label("认证成功后使用本机密钥加密记住相机，可在设置中移除。",13,GRAY))
+        box.item(label("① 相机 MENU → 网络 → 网络选项 → 访问身份验证信息。请填写该页两项，不能填热点名称和 Wi-Fi 密码。",14,colors.muted))
+        box.item(label("认证成功后使用本机密钥加密记住相机，可在设置中移除。",13,colors.muted))
 
         fun field(h:String,secret:Boolean=false)=EditText(this).apply{
             hint=h;isSingleLine=true;isSaveEnabled=false;importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
@@ -109,7 +127,7 @@ class MainActivity:ComponentActivity(){
         }
         val user=field("机身显示的用户名")
         val password=field("机身显示的访问身份验证密码",true)
-        box.item(label("② 在遥控拍摄功能打开 Wi-Fi Direct 信息。手机连上该热点后返回，点击下方连接，再核对指纹。",14,ORANGE))
+        box.item(label("② 在遥控拍摄功能打开 Wi-Fi Direct 信息。手机连上该热点后返回，点击下方连接，再核对指纹。",14,if(colors==Appearance.WEB)0xffff8190.toInt() else colors.accent))
         box.item(button("前往系统 Wi-Fi"){startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))})
         val addr=field("相机 IPv4（留空自动发现）").apply{visibility=View.GONE}
         box.item(button("高级 · 手动指定 IP"){addr.visibility=if(addr.visibility==View.GONE) View.VISIBLE else View.GONE})
@@ -125,7 +143,7 @@ class MainActivity:ComponentActivity(){
     val export=registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){uri->
         if(uri!=null)runCatching{contentResolver.openOutputStream(uri)!!.use{it.write(logs().toByteArray())}}.onFailure{toast("导出失败")}
     }
-    fun logs()="ZV Link 0.1.4 · Android ${android.os.Build.VERSION.SDK_INT}\n"+if(vm.logFile.exists())vm.logFile.readText() else "暂无连接记录"
+    fun logs()="ZV Link 0.2.1 · Android ${android.os.Build.VERSION.SDK_INT}\n"+if(vm.logFile.exists())vm.logFile.readText() else "暂无连接记录"
     fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_LONG).show()
     val folder=registerForActivityResult(ActivityResultContracts.OpenDocumentTree()){uri->
         if(uri!=null)runCatching{
@@ -136,7 +154,10 @@ class MainActivity:ComponentActivity(){
     }
     fun settings(){
         clear("settings","设置")
+        b.top.item(button("照片滤镜"){looks.show()})
         with(content()){
+            item(label("外观主题",14,colors.muted).apply{gravity=Gravity.START})
+            item(appearancePicker(),margin=0)
             item(button("请求加入相机 Wi-Fi"){nearby.start(false)})
             item(button("蓝牙辅助发现"){nearby.start(true)})
             item(Switch(this@MainActivity).apply{text="打开时自动连接";minHeight=dp(48);isChecked=vm.automatic;setOnCheckedChangeListener{_,v->vm.option(auto,v)}})
@@ -157,7 +178,7 @@ class MainActivity:ComponentActivity(){
             item(button("发现相机 · 无需密码"){home();vm.checkDiscovery()})
             item(button("连接诊断"){AlertDialog.Builder(this@MainActivity).setTitle("诊断日志").setMessage(logs()).setPositiveButton("关闭",null).show()})
             item(button("导出本地日志"){export.launch("ZV-Link.txt")})
-            item(label("ZV Link   0.1.4   ·   真机测试版",14,GRAY))
+            item(label("ZV Link   0.2.1   ·   真机测试版",14,colors.muted))
         }
     }
     fun verify(pin:String):Boolean{
@@ -166,7 +187,7 @@ class MainActivity:ComponentActivity(){
         var d:AlertDialog?=null
         runOnUiThread{
             if(isFinishing || isDestroyed){latch.countDown();return@runOnUiThread}
-            val value=label(pin.chunked(16).joinToString("\n"),19,ORANGE).apply{typeface=Typeface.MONOSPACE}
+            val value=label(pin.chunked(16).joinToString("\n"),19,if(colors==Appearance.WEB)0xffff8190.toInt() else colors.accent).apply{typeface=Typeface.MONOSPACE}
             d=AlertDialog.Builder(this).setTitle("核对机身 SHA256 指纹").setView(value)
                 .setMessage("请与访问认证信息逐字核对，换行仅为便于阅读。不一致请取消。")
                 .setNegativeButton("取消",null).setPositiveButton("完全一致"){_,_->ok=true}

@@ -1,7 +1,8 @@
 package link.zv
 
 import android.app.AlertDialog
-import android.content.Context
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.*
 import android.util.LruCache
 import android.view.*
@@ -14,7 +15,8 @@ import kotlinx.coroutines.*
 val cache=object:LruCache<String,Bitmap>(32*1024*1024){
     override fun sizeOf(key:String,value:Bitmap)=value.allocationByteCount
 }
-class Zoom(context:Context,val tap:()->Unit):ImageView(context){
+class Zoom(a:MainActivity,val tap:()->Unit):ImageView(a){
+    private val swipe=LookSwipe(a)
     private var zoom=1f
     private var dx=0f
     private var dy=0f
@@ -39,6 +41,7 @@ class Zoom(context:Context,val tap:()->Unit):ImageView(context){
     })
     override fun onTouchEvent(e:MotionEvent):Boolean{
         if(zoom>1||e.pointerCount>1)parent?.requestDisallowInterceptTouchEvent(true)
+        swipe.track(this,e,vertical=true,enabled=zoom==1f)
         scale.onTouchEvent(e);gesture.onTouchEvent(e);return true
     }
     override fun onDraw(c:Canvas){c.save();c.translate(dx,dy);c.scale(zoom,zoom,width/2f,height/2f);super.onDraw(c);c.restore()}
@@ -58,11 +61,11 @@ class Album(val a:MainActivity) {
     val click get()=if(controls)View.VISIBLE else View.GONE
     private fun TextView.mark(on:Boolean){
         text=if(on)"✓" else ""
-        background=a.panel(if(on)ORANGE else 0x66000000,32).apply{setStroke(a.dp(2),Color.WHITE)}
+        background=a.panel(if(on)a.colors.accent else 0x66000000,32).apply{setStroke(a.dp(2),Color.WHITE)}
         contentDescription=if(on)"取消勾选" else "勾选"
     }
     fun circle(s:Shot):TextView=with(a){
-        label("",21).apply{
+        label("",21,Color.WHITE).apply{
             mark(s in vm.selected)
             setOnClickListener{
                 if(!vm.selected.add(s))vm.selected.remove(s)
@@ -72,9 +75,18 @@ class Album(val a:MainActivity) {
             }
         }
     }
+    private fun lookButton()=a.button("滤镜",a.looks.current!=null){a.looks.show()}
+    fun refreshLook(){
+        val layout=b.top.getChildAt(2).layoutParams
+        b.top.removeViewAt(2)
+        b.top.addView(lookButton(),2,layout)
+        if(viewer)(b.body.getChildAt(0) as ViewPager2).adapter?.notifyItemRangeChanged(0,rows.size,"filter")
+        else adapter?.notifyDataSetChanged()
+    }
     fun grid():Unit=with(a){
         viewer=false;controls=true;current=null
         clear("album",if(only)"已选照片" else "照片相册")
+        b.top.item(lookButton())
         val filtered=vm.photos.filter{(!only || it in vm.selected) && (day.isBlank()||it.date.startsWith(day))}
         rows=filtered
         b.top.item(button(if(day=="")"日期" else "全部日期"){
@@ -89,16 +101,36 @@ class Album(val a:MainActivity) {
         list.adapter=ad
         list.scrollToPosition(scroll.coerceAtMost((filtered.size-1).coerceAtLeast(0)))
         b.body.addView(list)
-        if(filtered.isEmpty())b.body.addView(label(if(vm.busy)vm.state.value else if(only)"没有已选照片" else vm.state.value+"\n未显示 JPEG 或 ARW",16,GRAY))
+        if(filtered.isEmpty())b.body.addView(label(if(vm.busy)vm.state.value else if(only)"没有已选照片" else vm.state.value+"\n未显示 JPEG 或 ARW",16,colors.muted))
         bar()
     }
     fun view(index:Int):Unit=with(a){
         viewer=true
+        controls=!shortScreen && resources.configuration.smallestScreenWidthDp<600
+        if(!controls)monitor.immersive(true)
         clear("viewer","")
+        b.top.item(lookButton())
         b.body.setBackgroundColor(Color.BLACK)
         val pager=ViewPager2(a)
         pager.adapter=Photos(true)
         b.body.addView(pager)
+        val stripWidth=minOf(dp(204),resources.displayMetrics.widthPixels-dp(152))
+        b.body.addView(looks.strip(),FrameLayout.LayoutParams(stripWidth,dp(48),Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM).apply{
+            bottomMargin=dp(18)
+        })
+        val rotate=button("↻"){
+            requestedOrientation=if(resources.configuration.orientation==Configuration.ORIENTATION_LANDSCAPE)
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }.apply{
+            setTextColor(Color.WHITE)
+            contentDescription="切换横竖屏"
+            textSize=26f
+            background=android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x44ffffff),panel(0x77000000,25),null)
+        }
+        b.body.addView(rotate,FrameLayout.LayoutParams(dp(50),dp(50),Gravity.END or Gravity.TOP).apply{
+            setMargins(0,dp(18),dp(18),0)
+        })
         pager.setCurrentItem(index,false)
         pager.registerOnPageChangeCallback(object:ViewPager2.OnPageChangeCallback(){
             override fun onPageSelected(i:Int){position=i;current=rows[i];bar()}
@@ -108,12 +140,20 @@ class Album(val a:MainActivity) {
     fun bar():Unit=with(a){
         b.bottom.removeAllViews()
         if(viewer){
-            val f=current!!
+            b.body.findViewWithTag<View>("viewerCheck")?.let{b.body.removeView(it)}
+            b.bottom.visibility=click
             b.top.visibility=click
+            if(!controls){
+                b.body.addView(circle(current!!).apply{tag="viewerCheck"},FrameLayout.LayoutParams(dp(50),dp(50),Gravity.END or Gravity.BOTTOM).apply{
+                    setMargins(0,0,dp(18),dp(18))
+                })
+                return@with
+            }
+            val f=current!!
             (b.top.getChildAt(1) as TextView).apply{text="${position+1} / ${rows.size}";textSize=18f}
-            b.bottom.item(label("${f.date}   ·   ${f.type}   ·   ${f.files.sumOf{it.size}.mb()}",13,GRAY).apply{visibility=click})
+            b.bottom.item(label("${f.date}   ·   ${f.type}   ·   ${f.files.sumOf{it.size}.mb()}",13,colors.muted))
         }else{
-            b.bottom.item(label((if(vm.connected)"● 已连接" else "已断开")+"  ·  ${rows.size} 张   "+day,13,if(vm.connected)GREEN else GRAY))
+            b.bottom.item(label((if(vm.connected)"● 已连接" else "已断开")+"  ·  ${rows.size} 张   "+day,13,if(vm.connected)colors.green else colors.muted))
         }
         if(Transfer.owner!=null){
             b.bottom.item(label(vm.state.value,14))
@@ -126,14 +166,14 @@ class Album(val a:MainActivity) {
         val pending=vm.prefs.getStringSet("pending",emptySet()).orEmpty()
         val unfinished=vm.photos.flatMap{it.files}.filter{it.key in pending}
         if(unfinished.isNotEmpty() && vm.connected && !vm.busy)b.bottom.item(button("继续上次下载 · ${unfinished.size} 个文件"){confirm(unfinished)})
-        if(!viewer && rows.isNotEmpty())b.bottom.item(label(vm.state.value,13,GRAY))
+        if(!viewer && rows.isNotEmpty())b.bottom.item(label(vm.state.value,13,colors.muted))
         b.bottom.item(row().apply{
             val sel=vm.selected
-            item(label("已选 ${sel.size}\n${sel.sumOf{s->s.files.sumOf{it.size}}.mb()}",13).apply{visibility=click},1f,0)
+            item(label("已选 ${sel.size}\n${sel.sumOf{s->s.files.sumOf{it.size}}.mb()}",13),1f,0)
             if(!viewer)item(button("清空"){sel.clear();grid()},0f,1)
-            item(button(if(only)"全部照片" else "查看已选"){only=!only;day="";scroll=0;grid()}.apply{visibility=click},0f,2)
+            item(button(if(only)"全部照片" else "查看已选"){only=!only;day="";scroll=0;grid()},0f,2)
             val ok=sel.isNotEmpty()&&vm.connected&&!vm.busy && (vm.wire?.importing==true||vm.wire?.ops?.contains(0x923d)==true)
-            item(button("下载",true){selectFormat()}.apply{isEnabled=ok;alpha=if(ok)1f else .4f;visibility=click},0f,2)
+            item(button("下载",true){selectFormat()}.apply{isEnabled=ok;alpha=if(ok)1f else .4f},0f,2)
             if(viewer)addView(circle(current!!),dp(50),dp(50))
         })
     }
@@ -146,16 +186,21 @@ class Album(val a:MainActivity) {
         if(selected.isEmpty()){toast("请重新核对存储卡照片");return@with}
         val box=column()
         val radio=RadioGroup(a)
-        val info=label("",14,GRAY)
+        val info=label("",14,colors.muted)
         val repeat=CheckBox(a).apply{text="重新下载已保存文件";isChecked=vm.prefs.getBoolean("repeat",false)}
         listOf("JPEG 原图","RAW 原始文件（ARW）","JPEG + RAW").forEachIndexed{i,t->radio.addView(RadioButton(a).apply{id=i+1;text=t;minHeight=dp(48)})}
         radio.check(vm.prefs.getInt("format",1))
-        box.item(radio);box.item(repeat);box.item(info)
+        val look=looks.current
+        val extra=CheckBox(a).apply{
+            text="另存滤镜 JPEG · "+look?.name
+            visibility=if(look==null)View.GONE else View.VISIBLE
+        }
+        box.item(radio);box.item(repeat);box.item(extra);box.item(info)
         var files=listOf<Original>()
         val d=AlertDialog.Builder(a).setTitle("已选择 ${selected.size} 张照片").setView(ScrollView(a).apply{addView(box)})
             .setNegativeButton("取消",null).setPositiveButton("确认下载"){_,_->
                 vm.prefs.edit().putInt("format",radio.checkedRadioButtonId).apply()
-                Transfer.start(vm,files)
+                Transfer.start(vm,files,if(extra.isChecked)look else null,repeat.isChecked)
             }.create()
         d.window?.setGravity(Gravity.BOTTOM)
         d.show()
@@ -163,11 +208,16 @@ class Album(val a:MainActivity) {
             val mode=radio.checkedRadioButtonId
             val missing=selected.filter{s->when(mode){1->s.files.none{!it.raw};2->s.files.none{it.raw};else->s.type!="J+R"}}
             val all=(selected-missing.toSet()).flatMap{it.files}.filter{mode==3||it.raw==(mode==2)}
-            files=all.filter{repeat.isChecked || !vm.saved(it)}
-            info.text="${files.size} 个文件 · ${files.sumOf{it.size}.mb()}\n跳过已保存 ${all.size-files.size} 个 · 缺少格式 ${missing.size} 张\n"+missing.joinToString("、"){it.files.first().name}
+            extra.isEnabled=mode!=2
+            if(mode==2)extra.isChecked=false
+            val originals=all.filter{repeat.isChecked || !vm.saved(it)}
+            files=if(extra.isChecked)all.filter{!it.raw || it in originals} else originals
+            val copies=if(extra.isChecked)files.count{!it.raw} else 0
+            info.text=(if(copies>0)"另存 $copies 张滤镜副本 · 容量另计\n" else "")+"下载 ${originals.size} 个文件 · ${originals.sumOf{it.size}.mb()}\n已保存原件免下 ${all.size-originals.size} 个 · 缺少格式 ${missing.size} 张\n"+missing.joinToString("、"){it.files.first().name}
             d.getButton(-1).isEnabled=files.isNotEmpty()
             d.getButton(-1).text=if(missing.isEmpty())"确认下载" else "跳过缺项并下载"
         }
+        extra.setOnCheckedChangeListener{_,_->update()}
         radio.setOnCheckedChangeListener{_,_->update()};repeat.setOnCheckedChangeListener{_,_->update()};update()
     }
     inner class Cell(val frame:FrameLayout):RecyclerView.ViewHolder(frame){
@@ -176,7 +226,7 @@ class Album(val a:MainActivity) {
         fun paint(on:Boolean){
             if((check.text.isNotEmpty())==on && (frame.foreground!=null)==on)return
             check.mark(on)
-            frame.foreground=if(on)a.panel(Color.TRANSPARENT,0).apply{setStroke(a.dp(2),ORANGE)} else null
+            frame.foreground=if(on)a.panel(Color.TRANSPARENT,0).apply{setStroke(a.dp(2),a.colors.accent)} else null
         }
     }
 
@@ -256,31 +306,48 @@ class Album(val a:MainActivity) {
     inner class Photos(val full:Boolean):RecyclerView.Adapter<Cell>(){
         val data=rows
         override fun getItemCount()=data.size
-        override fun onCreateViewHolder(parent:ViewGroup,type:Int)=Cell(FrameLayout(a).apply{
-            layoutParams=RecyclerView.LayoutParams(-1,if(full)-1 else parent.width/3)
+        override fun onCreateViewHolder(parent:ViewGroup,type:Int)=Cell(object:FrameLayout(a){
+            init{layoutParams=RecyclerView.LayoutParams(-1,if(full)-1 else -2)}
+            override fun onMeasure(widthMeasureSpec:Int,heightMeasureSpec:Int){
+                super.onMeasure(widthMeasureSpec,if(full)heightMeasureSpec else widthMeasureSpec)
+            }
         })
         override fun onViewAttachedToWindow(h:Cell){
             if(!full)data.getOrNull(h.bindingAdapterPosition)?.let{h.paint(it in vm.selected)}
         }
         override fun onViewRecycled(h:Cell){h.job?.cancel()}
+        override fun onBindViewHolder(h:Cell,i:Int,payloads:MutableList<Any>){
+            val photo=h.frame.getChildAt(0) as? Zoom
+            val file=data[i].files.let{files->files.firstOrNull{!it.raw}?:files.first()}
+            val original=if(full && "filter" in payloads)cache.get(file.key+true) else null
+            if(original==null || photo==null || photo.drawable==null){onBindViewHolder(h,i);return}
+            h.job?.cancel()
+            h.job=a.lifecycleScope.launch{
+                val look=a.looks.current
+                photo.setImageBitmap(if(look==null)original else withContext(Dispatchers.Default){
+                    original.copy(Bitmap.Config.ARGB_8888,true).grade(look)
+                })
+            }
+        }
         override fun onBindViewHolder(h:Cell,i:Int)=with(a){
             h.job?.cancel()
             val s=data[i]
             val frame=h.frame
             frame.removeAllViews()
-            val img=if(full)Zoom(a){controls=!controls;bar()} else ImageView(a).apply{
+            val img=if(full)Zoom(a){controls=!controls;monitor.immersive(!controls);bar()} else ImageView(a).apply{
                 scaleType=ImageView.ScaleType.CENTER_CROP
                 setOnClickListener{scroll=((frame.parent as RecyclerView).layoutManager as GridLayoutManager).findFirstVisibleItemPosition();view(i)}
             }
             frame.addView(img)
-            frame.setPadding(2,2,2,2)
-            frame.setBackgroundColor(if(full)Color.BLACK else 0xff181818.toInt())
-            val tag=label("…",12).apply{setBackgroundColor(0x99000000.toInt())}
+            if(!full)frame.setPadding(2,2,2,2)
+            frame.setBackgroundColor(if(full)Color.BLACK else if(colors==Appearance.DARK)0xff181818.toInt() else colors.card)
+            val tag=label("…",12,Color.WHITE).apply{setBackgroundColor(0x99000000.toInt())}
             frame.addView(tag,FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM or Gravity.START))
             if(!full){
                 h.check=circle(s).apply{setOnLongClickListener{(frame.parent as? SelectionGrid)?.begin(h.bindingAdapterPosition)==true}}
                 h.paint(s in vm.selected)
-                frame.addView(h.check,FrameLayout.LayoutParams(dp(38),dp(38),Gravity.TOP or Gravity.END).apply{setMargins(0,dp(5),dp(5),0)})
+                val checkSize=dp(if(resources.configuration.smallestScreenWidthDp<600)44 else 38)
+                frame.addView(h.check,FrameLayout.LayoutParams(checkSize,checkSize,Gravity.TOP or Gravity.END).apply{setMargins(0,dp(5),dp(5),0)})
             }
             h.job=lifecycleScope.launch{
                 val f=s.files.firstOrNull{!it.raw}?:s.files.first()
@@ -297,16 +364,25 @@ class Album(val a:MainActivity) {
                         for(mode in (if(full && f.fid!=-1)listOf(2,1)else listOf(1))){
                             ensureActive()
                             if(Transfer.owner!=null)break
-                            bitmap=runCatching{if(f.fid==-1)vm.wire!!.preview(f) else decode(vm.wire!!.call(0x923e,f.id,f.slotFile,mode),2048)}.onFailure{if(vm.wire?.traced?.add(-999)==true)vm.log("解码异常 "+it.javaClass.simpleName)}.getOrNull()?:continue
+                            bitmap=runCatching{if(f.fid==-1)vm.wire!!.preview(f) else decode(vm.wire!!.call(0x923e,f.id,f.slotFile,mode),if(full)4096 else 2048)}.onFailure{if(vm.wire?.traced?.add(-999)==true)vm.log("解码异常 "+it.javaClass.simpleName)}.getOrNull()?:continue
 
-                            small=full && mode==1 && bitmap.width<900
+                            small=full && maxOf(bitmap.width,bitmap.height)<900
                             if(!small)cache.put(key,bitmap)
                             break
                         }
                     }
-                    bitmap to saved
+                    ensureActive()
+                    val look=looks.current
+                    val display=if(look!=null && bitmap!=null)bitmap.copy(Bitmap.Config.ARGB_8888,true).grade(look) else bitmap
+                    display to saved
                 }
-                if(image!=null)img.setImageBitmap(image)
+                if(image!=null){
+                    img.setImageBitmap(image)
+                    if(full){
+                        small=maxOf(image.width,image.height)<900
+                        img.contentDescription="预览 ${image.width} × ${image.height}"
+                    }
+                }
                 tag.text=when{image==null->"预览不可用";small->"仅缩略图";full->"";else->s.type+if(saved.isBlank())"" else "  ✓ $saved"}
             }
         }

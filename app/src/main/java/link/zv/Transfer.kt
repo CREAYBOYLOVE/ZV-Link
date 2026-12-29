@@ -15,11 +15,11 @@ fun Camera.saved(f:Original):Boolean {
     val uri=prefs.getString(f.key,null)?:return false
     return runCatching{app.contentResolver.openFileDescriptor(Uri.parse(uri),"r")!!.use{it.statSize==f.size}}.getOrDefault(false)
 }
-fun Camera.publish(f:Original,part:File){
+fun Camera.publish(f:Original,part:File,styled:Boolean=false){
     val cr=app.contentResolver
     val tree=prefs.getString("tree",null)?.let(Uri::parse)
     val mime=if(f.raw)"image/x-sony-arw" else "image/jpeg"
-    val path="Pictures/ZV Link/${f.type}/"
+    val path=if(styled)"Pictures/ZV Link/Filters/" else "Pictures/ZV Link/${f.type}/"
     val name=f.name.replace(Regex("[^a-zA-Z0-9_.-]"),"_")
     val uri=if(tree!=null){
         val parent=DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree))
@@ -33,7 +33,7 @@ fun Camera.publish(f:Original,part:File){
         cr.openOutputStream(uri,"w")!!.use{out->part.inputStream().use{it.copyTo(out,131072)}}
         cr.openFileDescriptor(uri,"r")!!.use{require(it.statSize==f.size)}
         if(tree==null)require(cr.update(uri,ContentValues().apply{put("is_pending",0)},null,null)==1)
-        prefs.edit().putString(f.key,uri.toString()).commit()
+        if(!styled)prefs.edit().putString(f.key,uri.toString()).commit()
     }catch(e:Exception){
         runCatching{if(tree==null)cr.delete(uri,null,null) else DocumentsContract.deleteDocument(cr,uri)}
         throw e
@@ -44,9 +44,12 @@ class Transfer:Service(){
         @Volatile var owner:Camera?=null
         @Volatile var pause=false
         @Volatile var cancel=false
-        fun start(vm:Camera,files:List<Original>){
+        private var style:Cube?=null
+        private var force=false
+        fun start(vm:Camera,files:List<Original>,look:Cube?=null,repeat:Boolean=false){
             if(owner!=null || files.isEmpty() || vm.busy || !vm.connected)return
             vm.state.value="准备下载";vm.busy=true
+            style=look;force=repeat
             owner=vm;vm.queue=files;pause=false;cancel=false
             vm.prefs.edit().putStringSet("pending",files.map{it.key}.toSet()).commit()
             vm.app.startForegroundService(Intent(vm.app,Transfer::class.java))
@@ -66,6 +69,10 @@ class Transfer:Service(){
         vm.busy=true
         scope.launch{
             val files=vm.queue
+            val look=style
+            style=null
+            var copies=0
+            var failed=0
             val total=files.sumOf{it.size}
             val pending=files.map{it.key}.toMutableSet()
             var done=0L
@@ -76,7 +83,10 @@ class Transfer:Service(){
                 val w=vm.wire!!
                 if(files.any{it.fid==-1} && !w.importing)throw Failure("请重新读取存储卡后继续")
                 for((index,f) in files.withIndex()){
+                    if(pause || cancel)break
+                    val local=look!=null && !f.raw && !force && vm.saved(f)
                     val part=File(filesDir,f.key+".part")
+                    if(!local){
                     if(part.length()>f.size)part.delete()
                     if(filesDir.usableSpace<2*f.size-part.length()+10000000)throw Failure("空间不足，请腾出至少 ${(2*f.size).mb()}")
                     var offset=part.length()
@@ -106,16 +116,25 @@ class Transfer:Service(){
                     }
                     if(f.raw && !validArw(part)){part.delete();throw Failure("未确认 ARW 传感器数据，未发布")}
                     vm.publish(f,part)
-                    part.delete()
+                    }
+                    if(look!=null && !f.raw){
+                        vm.state.value="正在另存滤镜 JPEG · ${look.name} · ${index+1}/${files.size}"
+                        try{
+                            vm.exportLook(f,if(local)null else part,look)
+                            copies++
+                        }catch(e:Exception){failed++;vm.log("滤镜副本失败 "+e.javaClass.simpleName)}
+                        catch(e:OutOfMemoryError){failed++;cache.evictAll()}
+                    }
+                    if(!local)part.delete()
                     pending.remove(f.key)
                     vm.prefs.edit().putStringSet("pending",pending.toSet()).commit()
                     done+=f.size
-                    vm.log("保存 ${f.type} · ${f.size} 字节 · 文件头检查通过")
+                    if(!local)vm.log("保存 ${f.type} · ${f.size} 字节 · 文件头检查通过")
                 }
                 when{
                     cancel->{files.forEach{File(filesDir,it.key+".part").delete()};vm.prefs.edit().remove("pending").apply();"已取消"}
                     pause->"已暂停，点继续恢复下载"
-                    else->"下载完成 · ${files.size} 个文件 · ${total.mb()}"
+                    else->if(look==null)"下载完成 · ${files.size} 个文件 · ${total.mb()}" else "原件已保存 · 滤镜副本 $copies 张 · 失败 $failed 张"
                 }
             }catch(e:Exception){
                 "未完成 ${pending.size} 个 · "+(if(e is Failure)e.message else e.javaClass.simpleName+"，请检查连接或选择授权目录")

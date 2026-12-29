@@ -3,6 +3,13 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class ProtocolTest {
+    @Test fun tabletPreviewResolution(){
+        assertEquals(1,sampleSize(1920,1080,4096))
+        assertEquals(1,sampleSize(3840,2160,4096))
+        assertEquals(1,sampleSize(2160,3840,4096))
+        assertEquals(2,sampleSize(4096,4096,4096))
+        assertEquals(2,sampleSize(3840,2160,2048))
+    }
     @Test fun upstreamA6700(){
         val p=parseProps(javaClass.getResourceAsStream("/a6700-9209.bin")!!.readBytes())
         assertEquals(352,p.size)
